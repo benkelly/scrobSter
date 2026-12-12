@@ -337,11 +337,13 @@ when the screen sleeps. See [Keep the screen on](phone.md#step-4-keep-the-screen
   carries that service's error. Check its credentials under **Settings**.
 - **HTTP 429 from Shazam.** Your address is rate-limited. Raise
   `match_interval` or `recognition_gap_seconds`, or use **Recognition** on the
-  **Rooms** tab.
+  **Rooms** tab. Give a camera room a **Quiet below** level too, so it asks
+  nothing while the room is empty.
 
-A turntable that keeps asking Shazam in the run-out groove needs `QUIET_DBFS`,
-which the add-on does not offer as an option yet. See
-[Troubleshooting](../troubleshooting.md) for that and for more.
+A turntable that keeps asking Shazam in the run-out groove, or a camera that
+asks about an empty room, needs a quiet level. Set **Quiet below** in the
+room's form on the **Rooms** tab. See [Troubleshooting](../troubleshooting.md)
+for that and for more.
 
 ## Update the add-on
 

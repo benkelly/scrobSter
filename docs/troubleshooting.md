@@ -31,7 +31,13 @@ nothing and forgets the song, like silence. To pick your own value, read the
 room's `floor_db` in `/api/status` with the needle in the run-out groove, and
 again while music plays. Choose a value between the two, closer to the noise.
 It is off by default, because quiet music through a distant microphone or a
-camera can sit as low as a record's surface.
+camera can sit as low as a record's surface. `QUIET_DBFS` is for every room.
+For one room, set **Quiet below** in its form on the Rooms tab instead.
+
+**A camera room is rate-limited while nothing plays.** A camera's microphone
+is never silent, so the room asks Shazam about the empty room at every listen.
+Set **Quiet below** in the room's form. **Test level** reports the floor to
+choose it from. See [Rooms and cameras](rooms.md).
 
 **To scrobble music that plays on this computer**, capture the output instead of
 the microphone. Install a loopback device, for example
@@ -44,7 +50,8 @@ match rate is much better than a microphone.
 
 - `certificate verify failed` on macOS with a python.org build: run with `SSL_CERT_FILE=$(.venv/bin/python -m certifi)`.
 - ffmpeg capture fails on macOS: give your terminal microphone permission in System Settings > Privacy & Security.
-- HTTP 429 from Shazam: your IP is rate-limited. Increase `MATCH_INTERVAL`.
+- HTTP 429 from Shazam: your IP is rate-limited. Increase `MATCH_INTERVAL`,
+  and give a camera room a **Quiet below** level so an empty room asks nothing.
 
 ## Recognition limits (measured)
 

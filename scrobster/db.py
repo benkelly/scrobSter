@@ -17,6 +17,8 @@ Schema 6 lets a room listen at its own interval. NULL follows MATCH_INTERVAL.
 
 Schema 7 lets each user choose how often their own phone or browser
 microphone sends a clip. NULL follows MATCH_INTERVAL.
+
+Schema 8 lets a room have its own quiet level. NULL follows QUIET_DBFS.
 """
 import json
 import os
@@ -25,7 +27,7 @@ import sqlite3
 
 from . import config
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def _conn():
@@ -107,7 +109,10 @@ def _create_schema(c):
             enabled INTEGER NOT NULL DEFAULT 1,
             created_at INTEGER NOT NULL,
             -- Seconds between listens here. NULL follows MATCH_INTERVAL.
-            interval INTEGER);
+            interval INTEGER,
+            -- A clip whose floor is below this many dBFS is not sent to
+            -- Shazam. NULL follows QUIET_DBFS.
+            quiet_dbfs REAL);
 
         -- A room cannot know who is listening, so receiving what it hears is a
         -- choice each user makes, room by room.
@@ -224,6 +229,14 @@ def _mic_intervals(c):
         c.execute("ALTER TABLE users ADD COLUMN mic_interval INTEGER")
 
 
+def _room_quiet_levels(c):
+    """Schema 8: a room may have its own quiet level. The rooms made before
+    follow QUIET_DBFS, as they did."""
+    columns = {r["name"] for r in c.execute("PRAGMA table_info(rooms)")}
+    if "quiet_dbfs" not in columns:
+        c.execute("ALTER TABLE rooms ADD COLUMN quiet_dbfs REAL")
+
+
 def init():
     # sqlite reports only "unable to open database file" for a missing directory
     # and for one it may not write. Say which, because the usual cause is a
@@ -261,6 +274,8 @@ def init():
             _room_intervals(c)
         if version < 7:
             _mic_intervals(c)
+        if version < 8:
+            _room_quiet_levels(c)
         c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.close()
 

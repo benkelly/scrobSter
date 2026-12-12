@@ -12,7 +12,7 @@ name, which the history shows, and one input:
   them. It shows what plays, too. See
   [A tablet as the room's microphone](#a-tablet-as-the-rooms-microphone).
 
-**Test level** records three seconds and reports the peak, before you save. A
+**Test level** records three seconds and reports the peak and the floor, before you save. A
 camera with its audio turned off says so.
 
 ![The room form editing the living room turntable: the device list shows the USB Audio CODEC picked by its card name, Listen every is empty to follow the 15 seconds under Recognition, and Test level reports a peak of -14.2 dBFS](images/rooms-edit.png)
@@ -171,6 +171,17 @@ known song the same way.
 camera in a bedroom that hears the same radio as the kitchen. Leave it empty to
 follow **Seconds between listens in each room**. The room shows its own interval
 as a tag, and a change applies at once.
+
+**A room can have its own quiet level.** A camera's microphone never falls
+silent: it sends its own hiss and the noise of the room, far above the -70 dBFS
+that counts as silence. So a camera room asks Shazam about an empty room at
+every listen, all day, which is the surest way to be rate-limited. Set **Quiet
+below** in the room's form, -90 to -10 dBFS. A clip whose floor, its median
+level, is below that asks nothing and forgets the song, like silence. To choose
+the value, press **Test level** with nothing playing and note the floor, then
+again while music plays. Pick a value between the two, closer to the empty
+room. Leave it empty to follow `QUIET_DBFS`. The room shows its own level as a
+tag, says *Quiet.* while it skips, and a change applies at once.
 
 An administrator tunes both rates under **Recognition** on the Rooms tab, and a
 change applies at once. The card counts the requests of the last ten minutes,

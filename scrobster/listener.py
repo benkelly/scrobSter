@@ -571,10 +571,12 @@ async def _explain_stream_error(err: str, url: str) -> str:
     return f"the stream failed: {last}"
 
 
-async def probe_level(backend=None, device=None, url=None, seconds=3) -> float:
-    """Record a short clip from a device or stream and report its peak, to check
-    that it hears anything before committing to it."""
-    return peak_dbfs(await capture_chunk(seconds, backend, device, url))
+async def probe_level(backend=None, device=None, url=None, seconds=3) -> tuple[float, float]:
+    """Record a short clip from a device or stream and report its peak and its
+    floor, to check that it hears anything before committing to it. The floor
+    with nothing playing is what a room's quiet level is chosen from."""
+    wav = await capture_chunk(seconds, backend, device, url)
+    return peak_dbfs(wav), floor_dbfs(wav)
 
 
 async def decode_to_wav(data: bytes) -> bytes:
@@ -695,6 +697,8 @@ class Room:
         self.device = row["device"]
         # The room's own seconds between listens, or None for MATCH_INTERVAL.
         self.interval = row.get("interval")
+        # The room's own quiet level in dBFS, or None for QUIET_DBFS.
+        self.quiet_dbfs = row.get("quiet_dbfs")
         self._input = (self.kind, self.backend, self.device, self.url)
         return before is not None and before != self._input
 
@@ -705,7 +709,7 @@ class Room:
         self.known_until = 0.0
         self.last_level_db = None
         self.last_floor_db = None
-        self.quiet = False  # the last clip was noise below QUIET_DBFS
+        self.quiet = False  # the last clip was noise below quiet_below
         self._live_levels = collections.deque()  # (monotonic, dBFS) per block
         self.last_error = None
         self._warned_silent = False
@@ -730,6 +734,14 @@ class Room:
         """Seconds between listens here: the room's own, or MATCH_INTERVAL.
         Read each cycle, so a change to either applies at once."""
         return self.interval or config.MATCH_INTERVAL
+
+    @property
+    def quiet_below(self) -> float | None:
+        """The floor in dBFS below which a clip here is not music: the room's
+        own, or QUIET_DBFS, or None while neither is set. A camera's microphone
+        never falls silent, so a room needs its own to stop asking Shazam about
+        an empty room, and one room's level says nothing about the next."""
+        return config.QUIET_DBFS if self.quiet_dbfs is None else self.quiet_dbfs
 
     def capture_args(self) -> dict:
         if self.kind == "stream":
@@ -977,7 +989,7 @@ class Listener:
         room.last_level_db = peak_dbfs(wav)
         room.last_floor_db = floor_dbfs(wav)
         silent = room.last_level_db < SILENT_DBFS
-        quiet = not silent and is_quiet(room.last_floor_db, config.QUIET_DBFS)
+        quiet = not silent and is_quiet(room.last_floor_db, room.quiet_below)
         if quiet and not room.quiet:
             log.info("%s is quiet (floor %.0f dBFS), skipping recognition until"
                      " it plays again", room.name, room.last_floor_db)

@@ -262,7 +262,8 @@ async def fake_capture_chunk(seconds=None, backend=None, device=None, url=None,
 
 async def fake_probe_level(backend=None, device=None, url=None, seconds=3):
     await asyncio.sleep(0.8)
-    return {TURNTABLE: -14.2, CAMERA: -27.6}.get(url or device, -41.0)
+    # (peak, floor)
+    return {TURNTABLE: (-14.2, -21.5), CAMERA: (-27.6, -36.0)}.get(url or device, (-41.0, -52.0))
 
 
 async def fake_list_devices(backend):

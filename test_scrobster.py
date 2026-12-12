@@ -271,6 +271,7 @@ def main():
     check_browser_clip()
     check_display_scope_migration()
     check_room_interval()
+    check_room_quiet()
     check_mic_interval()
     check_known_song()
     check_browser_room()
@@ -2650,6 +2651,122 @@ def check_room_interval():
                 asyncio.run(room.stop())
             (config.DB_PATH, config.MATCH_INTERVAL, app.listener.rooms,
              app.listener.running) = saved
+
+
+def check_room_quiet():
+    """A room may have its own quiet level, so a camera that is never silent
+    stops asking Shazam about an empty room. Empty follows QUIET_DBFS, and a
+    room saved before schema 8 does too."""
+    import asyncio
+    import sqlite3
+    from scrobster import accounts, app, config, db, rooms
+    from scrobster import listener as listener_mod
+
+    hiss, music = _tone(300), _tone(8000)  # floors near -43 and -15 dBFS
+    with tempfile.TemporaryDirectory() as d:
+        saved = (config.DB_PATH, config.QUIET_DBFS, app.listener.rooms, app.listener.running,
+                 app.listener.recognize, app.listener._clear_if_stopped, app.probe_level)
+        # A schema 7 database: its rooms have no quiet_dbfs column.
+        config.DB_PATH = path = os.path.join(d, "v7.db")
+        old = sqlite3.connect(path)
+        old.execute("""CREATE TABLE rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE, kind TEXT NOT NULL DEFAULT 'device',
+            backend TEXT, device TEXT, url TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL, interval INTEGER)""")
+        old.execute("INSERT INTO rooms(name, kind, interval, created_at)"
+                    " VALUES('Hall', 'device', 30, 1)")
+        old.execute("PRAGMA user_version = 7")
+        old.commit()
+        old.close()
+        app.listener.rooms, app.listener.running = {}, False
+        config.QUIET_DBFS = None
+        try:
+            db.init()
+            db.init()  # twice is safe
+            hall = rooms.list_rooms()[0]
+            assert hall["quiet_dbfs"] is None and hall["interval"] == 30, hall
+
+            # Stored, cleared, and refused out of range.
+            bedroom = rooms.add_room(name="Bedroom", kind="stream",
+                                     url="rtsps://cam:7441/token", quiet_dbfs="-35")
+            assert bedroom["quiet_dbfs"] == -35.0, bedroom
+            assert rooms.update_room(bedroom["id"], name="Bedroom")["quiet_dbfs"] == -35.0, \
+                "an edit that leaves it out keeps it"
+            assert rooms.update_room(bedroom["id"], quiet_dbfs="")["quiet_dbfs"] is None
+            assert rooms.update_room(bedroom["id"], quiet_dbfs=-42.46)["quiet_dbfs"] == -42.5
+            for bad in (-91, -9, 0, 35, "low", True, float("nan")):
+                try:
+                    rooms.update_room(bedroom["id"], quiet_dbfs=bad)
+                    raise AssertionError(f"{bad!r} must be refused")
+                except ValueError:
+                    pass
+            rooms.update_room(bedroom["id"], quiet_dbfs=-35)
+
+            # The listener uses the room's own, or QUIET_DBFS, read each time.
+            asyncio.run(app.listener.sync_rooms())
+            live = app.listener.rooms
+            assert live[bedroom["id"]].quiet_below == -35.0
+            assert live[hall["id"]].quiet_below is None, "off, as before"
+            config.QUIET_DBFS = -60.0
+            assert live[hall["id"]].quiet_below == -60.0
+            assert live[bedroom["id"]].quiet_below == -35.0, "its own outranks QUIET_DBFS"
+            config.QUIET_DBFS = None
+
+            # The camera's hiss asks nothing in the room with a level, and is
+            # still asked about in the room without one. Music asks in both.
+            asked = []
+
+            async def recognize(wav, who=None):
+                asked.append(who)
+                return {}
+
+            async def clear():
+                pass
+            app.listener.recognize, app.listener._clear_if_stopped = recognize, clear
+
+            def hear(room_id, wav):
+                return asyncio.run(app.listener.hear(live[room_id], wav, 0.0))["skipped"]
+            assert hear(bedroom["id"], hiss) == "quiet" and asked == []
+            assert live[bedroom["id"]].quiet and live[bedroom["id"]].last_floor_db < -35
+            assert hear(hall["id"], hiss) is None and len(asked) == 1
+            assert hear(bedroom["id"], music) is None and len(asked) == 2
+            assert not live[bedroom["id"]].quiet
+            # An edit reaches the running room without a restart.
+            rooms.update_room(bedroom["id"], quiet_dbfs=None)
+            asyncio.run(app.listener.sync_rooms())
+            assert hear(bedroom["id"], hiss) is None and len(asked) == 3
+
+            # Through the API: the page gets the room's own and the one it uses.
+            owner = accounts.create_user("owner", "password123", is_admin=True)
+            auth = {"authorization": f"Bearer {owner['api_token']}",
+                    "content-type": "application/json"}
+            status, _, body = _request(app.app, f"/api/rooms/{bedroom['id']}", auth, "PUT",
+                                       json.dumps({"quiet_dbfs": -40}).encode())
+            got = json.loads(body)
+            assert status == 200 and got["quiet_dbfs"] == -40 and got["quiet_below"] == -40, got
+            assert got["interval"] is None, "the other settings are left alone"
+            status, _, body = _request(app.app, f"/api/rooms/{bedroom['id']}", auth, "PUT",
+                                       json.dumps({"quiet_dbfs": 5}).encode())
+            assert status == 400 and b"-90 to -10 dBFS" in body, body
+            config.QUIET_DBFS = -55.0
+            listed = {r["id"]: r for r in app._rooms_for(owner)}
+            assert listed[hall["id"]]["quiet_dbfs"] is None
+            assert listed[hall["id"]]["quiet_below"] == -55.0
+            assert listed[bedroom["id"]]["quiet_below"] == -40
+
+            # Test level reports the floor, which the level is chosen from.
+            async def probe(backend=None, device=None, url=None, seconds=3):
+                return -37.0, -48.5
+            app.probe_level = probe
+            status, _, body = _request(app.app, "/api/audio/test", auth, "POST",
+                                       json.dumps({"room_id": bedroom["id"]}).encode())
+            assert status == 200 and json.loads(body) == \
+                {"level_db": -37.0, "floor_db": -48.5, "silent": False}, body
+        finally:
+            for room in list(app.listener.rooms.values()):
+                asyncio.run(room.stop())
+            (config.DB_PATH, config.QUIET_DBFS, app.listener.rooms, app.listener.running,
+             app.listener.recognize, app.listener._clear_if_stopped, app.probe_level) = saved
 
 
 def check_mic_interval():

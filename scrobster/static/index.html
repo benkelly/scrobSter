@@ -121,6 +121,17 @@
           <b>Seconds between listens in each room</b> under Recognition, now
           <span id="room_interval_default">15</span>&nbsp;s. Slower here saves Shazam requests
           for the other rooms.</p>
+        <!-- No inputmode: an iPhone's decimal keypad has no minus key. -->
+        <label>Quiet below
+          <span class="row" style="align-items:center;gap:.5rem">
+            <input id="room_quiet" type="number" step="1" min="-90" max="-10" placeholder="off"
+                   style="max-width:7rem" aria-describedby="room_quiet_note">
+            <span class="muted small">dBFS</span></span></label>
+        <p class="note" id="room_quiet_note" style="margin-top:-.25rem">A clip whose floor is
+          below this is not sent to Shazam, so an empty room costs no requests. Press
+          <b>Test level</b> with nothing playing, and again with music, then choose a
+          value between the two floors, closer to the empty room. Leave it empty to
+          follow <code>QUIET_DBFS</code>, which is off unless the server sets it.</p>
         <div class="row">
           <button type="submit" id="room_save">Add room</button>
           <button type="button" id="audio_test" class="ghost">Test level</button>
@@ -430,6 +441,7 @@ function roomCard(r) {
       <div class="row"><span class="dot${roomDot(r)}" data-dot></span><b>${esc(r.name)}</b>
         <span class="tag">${{stream: "camera", browser: "browser"}[r.kind] || "microphone"}</span>
         ${r.interval ? `<span class="tag" title="Listens every ${r.interval} s, its own setting">every ${r.interval}&nbsp;s</span>` : ""}
+        ${r.quiet_dbfs != null ? `<span class="tag" title="A clip whose floor is below ${r.quiet_dbfs} dBFS is not sent to Shazam, its own setting">quiet below ${r.quiet_dbfs}&nbsp;dB</span>` : ""}
         ${r.enabled ? "" : `<span class="badge muted">turned off</span>`}</div>
       <label class="member" title="${what}"><span>scrobble for me</span>
         <span class="switch"><input type="checkbox" data-member="${r.id}" ${r.member ? "checked" : ""}
@@ -456,7 +468,7 @@ const roomLevel = r => roomLevels.get(r.id) ?? r.level_db;
 function paintRooms(list) {
   roomsKnown = list;
   const el = $("#rooms");
-  const shape = JSON.stringify([me?.is_admin, list.map(r => [r.id, r.name, r.kind, r.enabled, r.member, r.input, r.interval])]);
+  const shape = JSON.stringify([me?.is_admin, list.map(r => [r.id, r.name, r.kind, r.enabled, r.member, r.input, r.interval, r.quiet_dbfs])]);
   if (shape !== roomsShape) {
     roomsShape = shape; roomsLive.clear();
     el.innerHTML = list.length ? list.map(roomCard).join("")
@@ -1090,6 +1102,7 @@ function editRoom(r) {
   $("#room_url").value = r.url || "";
   $("#audio_backend").value = r.backend || "";
   $("#room_interval").value = r.interval ?? "";
+  $("#room_quiet").value = r.quiet_dbfs ?? "";
   paintDevices(r.device || ENV);
   paintKind();
   $("#roomform-section").scrollIntoView({behavior: "smooth", block: "start"});
@@ -1108,9 +1121,10 @@ function resetRoomForm() {
 $("#room_cancel").onclick = resetRoomForm;
 
 function roomBody() {
-  const every = $("#room_interval").value.trim();
+  const every = $("#room_interval").value.trim(), quiet = $("#room_quiet").value.trim();
   const body = {name: $("#room_name").value.trim(), kind: roomKind(),
-                interval: every === "" ? null : parseInt(every, 10)};
+                interval: every === "" ? null : parseInt(every, 10),
+                quiet_dbfs: quiet === "" ? null : parseFloat(quiet)};
   if (body.kind === "stream") body.url = $("#room_url").value.trim();
   else if (body.kind !== "browser") { body.device = audioChoice(); body.backend = $("#audio_backend").value.trim(); }
   return body;
@@ -1139,7 +1153,7 @@ $("#audio_test").onclick = () => busy($("#audio_test"), async () => {
     note.className = "note " + (r.silent ? "err" : "ok");
     note.textContent = r.silent
       ? `Peak ${r.level_db} dBFS: that input is silent. Play something, or check its audio.`
-      : `Peak ${r.level_db} dBFS: it hears sound.` + (r.level_db < -40 ? " Quiet, though. Move it closer or raise the volume." : "");
+      : `Peak ${r.level_db} dBFS, floor ${r.floor_db} dBFS: it hears sound.` + (r.level_db < -40 ? " Quiet, though. Move it closer or raise the volume." : "");
   } catch (e) { note.className = "note err"; note.textContent = e.message; }
 });
 
