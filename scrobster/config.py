@@ -105,6 +105,8 @@ NOW_PLAYING_STOP_SECONDS = int(os.environ.get("NOW_PLAYING_STOP_SECONDS", "180")
 # music through a distant microphone or a camera can sit there too, so only
 # the owner of the input can tell where silence ends.
 QUIET_DBFS = float(os.environ["QUIET_DBFS"]) if os.environ.get("QUIET_DBFS") else None
+# A room may have its own, within this range, see rooms.check_quiet().
+QUIET_DBFS_RANGE = (-90, -10)
 DB_PATH = os.environ.get("DB_PATH", "scrobster.db")
 PORT = int(os.environ.get("PORT", "8000"))
 # Legacy shared token. It still works, as an admin key, so an existing Home

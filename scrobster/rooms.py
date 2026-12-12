@@ -139,6 +139,23 @@ def check_interval(value):
     return seconds
 
 
+def check_quiet(value):
+    """A room's own quiet level in dBFS, or None to follow QUIET_DBFS."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        level = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("the quiet level is a number of dBFS, such as -50") from None
+    low, high = config.QUIET_DBFS_RANGE
+    # NaN fails both comparisons, so it is refused here too.
+    if not low <= level <= high:
+        raise ValueError(f"a room's quiet level is {low} to {high} dBFS")
+    return round(level, 1)
+
+
 def _clean(fields, existing=None):
     """Check a room's fields and fill in what an edit left out."""
     room = dict(existing or {"kind": "device", "enabled": 1})
@@ -155,9 +172,11 @@ def _clean(fields, existing=None):
         raise ValueError(f"a room is one of {', '.join(KINDS)}")
     # None is a choice here, back to MATCH_INTERVAL, so it is not "left out".
     interval = fields["interval"] if "interval" in fields else room.get("interval")
+    # The same for the quiet level: None goes back to QUIET_DBFS.
+    quiet = fields["quiet_dbfs"] if "quiet_dbfs" in fields else room.get("quiet_dbfs")
     out = {"name": name, "kind": kind, "enabled": int(bool(room.get("enabled"))),
            "backend": None, "device": None, "url": None,
-           "interval": check_interval(interval)}
+           "interval": check_interval(interval), "quiet_dbfs": check_quiet(quiet)}
     if kind == "stream":
         out["url"] = check_url(merge_url(str(room.get("url") or ""),
                                          (existing or {}).get("url")))
@@ -180,9 +199,10 @@ def add_room(**fields) -> dict:
             raise ValueError("another room has that name")
         room_id = c.execute(
             "INSERT INTO rooms(name, kind, backend, device, url, enabled, interval,"
-            " created_at) VALUES(?,?,?,?,?,?,?,?)",
+            " quiet_dbfs, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
             (room["name"], room["kind"], room["backend"], room["device"], room["url"],
-             room["enabled"], room["interval"], int(time.time()))).lastrowid
+             room["enabled"], room["interval"], room["quiet_dbfs"],
+             int(time.time()))).lastrowid
     return get_room(room_id)
 
 
@@ -196,9 +216,10 @@ def update_room(room_id, **fields) -> dict:
                      (room["name"], room_id)).fetchone():
             raise ValueError("another room has that name")
         c.execute("UPDATE rooms SET name=?, kind=?, backend=?, device=?, url=?, enabled=?,"
-                  " interval=? WHERE id=?",
+                  " interval=?, quiet_dbfs=? WHERE id=?",
                   (room["name"], room["kind"], room["backend"], room["device"],
-                   room["url"], room["enabled"], room["interval"], room_id))
+                   room["url"], room["enabled"], room["interval"], room["quiet_dbfs"],
+                   room_id))
     return get_room(room_id)
 
 

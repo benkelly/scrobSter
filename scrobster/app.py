@@ -343,7 +343,11 @@ def _room_public(row, user, mine) -> dict:
            "last_attempt": live.last_attempt if live else None,
            # Its own seconds between listens, or None, and the seconds it uses.
            "interval": row.get("interval"),
-           "every": row.get("interval") or config.MATCH_INTERVAL}
+           "every": row.get("interval") or config.MATCH_INTERVAL,
+           # Its own quiet level in dBFS, or None, and the level it uses, if any.
+           "quiet_dbfs": row.get("quiet_dbfs"),
+           "quiet_below": (config.QUIET_DBFS if row.get("quiet_dbfs") is None
+                           else row["quiet_dbfs"])}
     if user["is_admin"]:
         out.update(backend=row["backend"], device=row["device"],
                    url=rooms.mask_url(row["url"]),
@@ -553,7 +557,7 @@ async def match(request: Request, user: dict = Depends(require_user)):
 
 def _room_fields(body: dict) -> dict:
     return {k: body.get(k) for k in ("name", "kind", "backend", "device", "url", "enabled",
-                                     "interval") if k in body}
+                                     "interval", "quiet_dbfs") if k in body}
 
 
 @app.get("/api/rooms")
@@ -871,7 +875,8 @@ async def audio(admin: dict = Depends(require_admin)):
 @app.post("/api/audio/test")
 async def test_audio(body: dict, admin: dict = Depends(require_admin)):
     """Record three seconds from a device or a camera and report the peak, so a
-    silent input is found before it is chosen.
+    silent input is found before it is chosen, and the floor, to choose the
+    room's quiet level from.
 
     With `room_id`, a camera URL whose password is still masked uses the saved
     password, and fields left out use the room's own."""
@@ -885,7 +890,7 @@ async def test_audio(body: dict, admin: dict = Depends(require_admin)):
         if kind == "stream":
             typed = str(body.get("url") or (saved or {}).get("url") or "")
             url = rooms.check_url(rooms.merge_url(typed, (saved or {}).get("url")))
-            level = await probe_level(url=url)
+            level, floor = await probe_level(url=url)
         else:
             # A field sent empty means the environment's device, as it does
             # when the room is saved. Only a field left out means the room's.
@@ -894,14 +899,14 @@ async def test_audio(body: dict, admin: dict = Depends(require_admin)):
                 return str(value or default).strip()
             backend = pick("backend", config.AUDIO_BACKEND)
             device = pick("device", config.AUDIO_DEVICE)
-            level = await probe_level(backend, device)
+            level, floor = await probe_level(backend, device)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
         hint = (" The listener may be holding the device: stop listening and try again."
                 if listener.listening and kind != "stream" else "")
         raise HTTPException(400, f"{rooms.redact(str(e), url)}{hint}")
-    return {"level_db": level, "silent": level < SILENT_DBFS}
+    return {"level_db": level, "floor_db": floor, "silent": level < SILENT_DBFS}
 
 
 # --- users, for an administrator ---------------------------------------------

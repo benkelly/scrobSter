@@ -29,7 +29,7 @@ flowchart TD
 ```
 
 A clip is silent when its peak is below -70 dBFS, and quiet when its floor is
-below `QUIET_DBFS`, if you set it. A song is known once the room matches it twice in a row. It stays
+below the room's own quiet level or `QUIET_DBFS`, if you set either. A song is known once the room matches it twice in a row. It stays
 known until MusicBrainz says it should end, and for at most
 `SKIP_KNOWN_SECONDS`. See [Rooms and cameras](rooms.md).
 
